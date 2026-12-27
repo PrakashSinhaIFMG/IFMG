@@ -1,4 +1,8 @@
-const CACHE_NAME = "ifmg-cache-v2";
+// Loads the phone notification-bar code (push-handler.js).
+// This line MUST stay at the very top.
+importScripts("/push-handler.js");
+
+const CACHE_NAME = "ifmg-cache-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

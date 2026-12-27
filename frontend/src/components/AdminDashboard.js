@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Icons } from "./Icons";
-import { citiesAPI, membersAPI, docsAPI } from "../services/api";
+import { citiesAPI, membersAPI, docsAPI, announcementsAPI, authAPI } from "../services/api";
 import ReactCrop from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 
@@ -17,11 +17,13 @@ const DOC_ICON_MAP = {
 const NAV_ITEMS = [
   { id: "overview",      icon: Icons.barChart,  label: "Overview"        },
   { id: "applications",  icon: Icons.userPlus,  label: "Applications"    },
+  { id: "announcements", icon: "📢",            label: "Announcements"   },
   { id: "add-member",    icon: Icons.userPlus,  label: "Add Member"      },
   { id: "upload-doc",    icon: Icons.upload,    label: "Upload Document" },
   { id: "delete-doc",    icon: Icons.trash,     label: "Delete Document" },
   { id: "cities",        icon: Icons.building,  label: "Manage Cities"   },
-  { id: "del-member",    icon: Icons.users,     label: "Delete Member"   },
+  { id: "del-member",    icon: Icons.users,     label: "Manage Members"  },
+  { id: "settings",      icon: "⚙️",            label: "Settings"        },
 ];
 
 const DOC_TYPES = [
@@ -151,7 +153,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   const [cityMsg, setCityMsg]    = useState("");
 
   // Add member
-  const [memForm, setMemForm] = useState({ name: "", phone: "", email: "", cityId: "" });
+  const [memForm, setMemForm] = useState({ name: "", phone: "", email: "", cityId: "", password: "" });
   const [memErr, setMemErr]   = useState("");
   const [memMsg, setMemMsg]   = useState("");
   const [memLoading, setMemL] = useState(false);
@@ -187,7 +189,31 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   const [delMemMsg, setDelMemMsg]     = useState("");
   const [delMemErr, setDelMemErr]     = useState("");
 
+  // Set / reset a member's login password
+  const [pwMember, setPwMember]     = useState(null);
+  const [pwValue, setPwValue]       = useState("");
+  const [pwErr, setPwErr]           = useState("");
+  const [pwLoading, setPwLoading]   = useState(false);
+
+  // Settings (change my own email / password)
+  const [pwCur, setPwCur]       = useState("");
+  const [pwNew1, setPwNew1]     = useState("");
+  const [pwNew2, setPwNew2]     = useState("");
+  const [pwSMsg, setPwSMsg]     = useState("");
+  const [pwSErr, setPwSErr]     = useState("");
+  const [pwSBusy, setPwSBusy]   = useState(false);
+  const [adminEmail, setAdminEmail] = useState("");
+
+  // Announcements
+  const [annTitle, setAnnTitle]     = useState("");
+  const [annText, setAnnText]       = useState("");
+  const [annList, setAnnList]       = useState([]);
+  const [annSending, setAnnSending] = useState(false);
+  const [annMsg, setAnnMsg]         = useState("");
+  const [annErr, setAnnErr]         = useState("");
+
   // Applications
+  const [approvePw, setApprovePw]           = useState("");
   const [applications, setApplications]     = useState([]);
   const [appsLoading, setAppsLoading]       = useState(false);
   const [approvingApp, setApprovingApp]     = useState(null);
@@ -206,6 +232,8 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
     if (activeTab === "delete-doc")    fetchAllDocs();
     if (activeTab === "del-member")    fetchMembersForDelete();
     if (activeTab === "applications")  fetchApplications();
+    if (activeTab === "announcements") fetchAnnouncements();
+    if (activeTab === "settings")      fetchAdminInfo();
     // eslint-disable-next-line
   }, [activeTab]);
 
@@ -261,6 +289,16 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
       setMembersList(data.members || []);
     } catch { /* ignore */ }
     finally { setMembersL(false); }
+  }
+
+  async function fetchAdminInfo() {
+    try { const d = await authAPI.me(); setAdminEmail(d.admin?.email || ""); }
+    catch { /* ignore */ }
+  }
+
+  async function fetchAnnouncements() {
+    try { const d = await announcementsAPI.list(); setAnnList(d.announcements || []); }
+    catch { /* ignore */ }
   }
 
   async function fetchApplications() {
@@ -332,13 +370,15 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   async function handleAddMember(e) {
     e.preventDefault();
     setMemErr(""); setMemMsg("");
-    const { name, phone, email, cityId } = memForm;
+    const { name, phone, email, cityId, password } = memForm;
     if (!name || !phone || !cityId) { setMemErr("Name, phone, and city are required."); return; }
+    if (password && password.length < 8) { setMemErr("Password must be at least 8 characters."); return; }
     setMemL(true);
     try {
       const fd = new FormData();
       fd.append("name", name); fd.append("phone", phone);
       fd.append("email", email); fd.append("cityId", cityId);
+      if (password) fd.append("password", password);
       if (profileBlob) fd.append("profilePic", profileBlob, "profile.jpg");
       const res  = await fetch(`${BASE}/members`, {
         method: "POST",
@@ -348,7 +388,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed");
       setMemMsg(`Member "${name}" registered successfully.`);
-      setMemForm({ name: "", phone: "", email: "", cityId: "" });
+      setMemForm({ name: "", phone: "", email: "", cityId: "", password: "" });
       setProfileBlob(null); setProfilePrev(null);
       setTimeout(() => setMemMsg(""), 4000);
     } catch (err) { setMemErr(err.message || "Failed to register member."); }
@@ -406,6 +446,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   // ── Applications: approve ─────────────────────────────────────────────────
   async function handleApproveApp() {
     if (!approveCity) { setApproveErr("Please select a city."); return; }
+    if (approvePw && approvePw.length < 8) { setApproveErr("Password must be at least 8 characters."); return; }
     setApproveErr(""); setApproveLoading(true);
     try {
       const res  = await fetch(`${BASE}/applications/${approvingApp._id}/approve`, {
@@ -414,13 +455,13 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
           "Content-Type": "application/json",
           Authorization:  `Bearer ${localStorage.getItem("ifmg_token")}`,
         },
-        body: JSON.stringify({ cityId: approveCity }),
+        body: JSON.stringify({ cityId: approveCity, password: approvePw }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed");
       setApplications(prev => prev.filter(a => a._id !== approvingApp._id));
       setAppMsg(`"${approvingApp.name}" approved and added as a member.`);
-      setApprovingApp(null); setApproveCity("");
+      setApprovingApp(null); setApproveCity(""); setApprovePw("");
       setTimeout(() => setAppMsg(""), 4000);
     } catch (err) { setApproveErr(err.message || "Approval failed."); }
     finally { setApproveLoading(false); }
@@ -444,6 +485,55 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
       setAppMsg(`Application from "${app.name}" rejected.`);
       setTimeout(() => setAppMsg(""), 3000);
     } catch (err) { setAppErr(err.message || "Reject failed."); }
+  }
+
+  // ── Set / reset member password ───────────────────────────────────────────
+  async function handleSetPassword() {
+    if (pwValue.length < 8) { setPwErr("Password must be at least 8 characters."); return; }
+    setPwErr(""); setPwLoading(true);
+    try {
+      await membersAPI.setPassword(pwMember.id, pwValue);
+      setDelMemErr("");
+      setDelMemMsg(`Password set for "${pwMember.name}". Tell them: login with phone + this password.`);
+      setTimeout(() => setDelMemMsg(""), 6000);
+      setPwMember(null); setPwValue("");
+    } catch (err) { setPwErr(err.message || "Failed to set password."); }
+    finally { setPwLoading(false); }
+  }
+
+  // ── Change my admin password ───────────────────────────────────────────────
+  async function handleChangeAdminPassword(e) {
+    e.preventDefault();
+    setPwSErr(""); setPwSMsg("");
+    if (!pwCur)             { setPwSErr("Enter your current password."); return; }
+    if (pwNew1.length < 8)  { setPwSErr("New password must be at least 8 characters."); return; }
+    if (pwNew1 !== pwNew2)  { setPwSErr("The two new passwords do not match."); return; }
+    if (pwNew1 === pwCur)   { setPwSErr("New password must be different from the current one."); return; }
+    setPwSBusy(true);
+    try {
+      await authAPI.changePassword(pwCur, pwNew1);
+      setPwSMsg("Password changed. Use the new password next time you log in.");
+      setPwCur(""); setPwNew1(""); setPwNew2("");
+      setTimeout(() => setPwSMsg(""), 6000);
+    } catch (err) { setPwSErr(err.message || "Could not change password."); }
+    finally { setPwSBusy(false); }
+  }
+
+  // ── Send announcement ──────────────────────────────────────────────────────
+  async function handleSendAnnouncement(e) {
+    e.preventDefault();
+    setAnnErr(""); setAnnMsg("");
+    if (!annText.trim()) { setAnnErr("Write a message first."); return; }
+    if (!window.confirm("Send this announcement to ALL members now?")) return;
+    setAnnSending(true);
+    try {
+      const data = await announcementsAPI.send(annTitle.trim(), annText.trim());
+      setAnnMsg(data.message || "Announcement sent.");
+      setAnnTitle(""); setAnnText("");
+      fetchAnnouncements();
+      setTimeout(() => setAnnMsg(""), 5000);
+    } catch (err) { setAnnErr(err.message || "Failed to send."); }
+    finally { setAnnSending(false); }
   }
 
   // ── Grouped cities ─────────────────────────────────────────────────────────
@@ -529,6 +619,18 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                 </select>
               </div>
 
+              <div className="form-row-a">
+                <label className="form-lbl-a">Login Password for Member (optional)</label>
+                <input
+                  className="form-inp-a"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="min 8 characters — member logs in with phone + this"
+                  value={approvePw}
+                  onChange={e => { setApprovePw(e.target.value); setApproveErr(""); }}
+                />
+              </div>
+
               {approveErr && (
                 <div style={{
                   fontSize:     ".82rem",
@@ -557,7 +659,51 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                 <button
                   className="btn-del"
                   style={{ flex: 1, justifyContent: "center" }}
-                  onClick={() => { setApprovingApp(null); setApproveCity(""); setApproveErr(""); }}
+                  onClick={() => { setApprovingApp(null); setApproveCity(""); setApprovePw(""); setApproveErr(""); }}
+                >
+                  {Icons.x} Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Set member password modal */}
+      {pwMember && (
+        <div className="modal-overlay" style={{ zIndex: 9999 }}>
+          <div className="modal-box" style={{ maxWidth: 420, width: "95vw" }}>
+            <div className="modal-top">
+              <div className="modal-title">Set Password</div>
+            </div>
+            <div style={{ padding: "1.25rem" }}>
+              <div style={{ fontSize: ".9rem", marginBottom: "1rem", color: "var(--g700)" }}>
+                <strong>{pwMember.name}</strong> · {pwMember.phone}
+              </div>
+              <div className="form-row-a">
+                <label className="form-lbl-a">New Password (min 8 characters)</label>
+                <input
+                  className="form-inp-a"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="e.g. Move@2026"
+                  value={pwValue}
+                  onChange={e => { setPwValue(e.target.value); setPwErr(""); }}
+                />
+              </div>
+              {pwErr && (
+                <div style={{ fontSize: ".82rem", color: "#dc2626", marginBottom: ".75rem" }}>
+                  {Icons.alertCircle} {pwErr}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: ".75rem" }}>
+                <button className="btn-submit-a" style={{ flex: 1 }} onClick={handleSetPassword} disabled={pwLoading}>
+                  {pwLoading ? "Saving…" : <>{Icons.check} Save Password</>}
+                </button>
+                <button
+                  className="btn-del"
+                  style={{ flex: 1, justifyContent: "center" }}
+                  onClick={() => { setPwMember(null); setPwValue(""); setPwErr(""); }}
                 >
                   {Icons.x} Cancel
                 </button>
@@ -648,10 +794,12 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                 <div className="a-card-body" style={{ display: "flex", flexDirection: "column", gap: ".5rem" }}>
                   {[
                     [Icons.userPlus, "Applications",    "applications"],
+                    ["📢",           "Send Announcement", "announcements"],
+                    ["⚙️",           "Settings",          "settings"     ],
                     [Icons.userPlus, "Add New Member",  "add-member"  ],
                     [Icons.upload,   "Upload Document", "upload-doc"  ],
                     [Icons.trash,    "Delete Document", "delete-doc"  ],
-                    [Icons.users,    "Delete Member",   "del-member"  ],
+                    [Icons.users,    "Manage Members",  "del-member"  ],
                     [Icons.building, "Manage Cities",   "cities"      ],
                   ].map(([icon, label, id]) => (
                     <button key={id} className="qa-btn" onClick={() => onTabChange(id)}>
@@ -757,6 +905,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                       onClick={() => {
                         setApprovingApp(app);
                         setApproveCity("");
+                        setApprovePw("");
                         setApproveErr("");
                         if (cities.length === 0) fetchCitiesForForm();
                       }}
@@ -835,6 +984,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                   ["Full Name",     "name",  "text",  "e.g. Rajesh Kumar"              ],
                   ["Phone Number",  "phone", "tel",   "e.g. +91 98765 43210"           ],
                   ["Email Address", "email", "email", "e.g. raj@email.com (optional)"  ],
+                  ["Login Password", "password", "password", "min 8 characters (member logs in with this)"],
                 ].map(([lb, key, tp, ph]) => (
                   <div className="form-row-a" key={lb}>
                     <label className="form-lbl-a">{lb}</label>
@@ -843,6 +993,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                       type={tp}
                       placeholder={ph}
                       value={memForm[key]}
+                      autoComplete={tp === "password" ? "new-password" : undefined}
                       onChange={e => setMemForm(f => ({ ...f, [key]: e.target.value }))}
                     />
                   </div>
@@ -981,7 +1132,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
         {activeTab === "del-member" && (
           <div className="a-card" style={{ maxWidth: 560 }}>
             <div className="a-card-hdr">
-              <span className="a-card-title">Delete Member</span>
+              <span className="a-card-title">Manage Members</span>
               {!membersLoading && (
                 <span className="tag tag-or" style={{ fontSize: ".72rem", borderRadius: 100, padding: "3px 10px" }}>
                   {membersList.length} member{membersList.length !== 1 ? "s" : ""}
@@ -1009,9 +1160,147 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                       <div className="del-sub">{m.city?.name || ""} · {m.phone}</div>
                     </div>
                   </div>
-                  <button className="btn-del" onClick={() => handleDeleteMember(m)}>{Icons.trash} Remove</button>
+                  <div style={{ display: "flex", gap: ".4rem", flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <button
+                      className="btn-submit-a"
+                      style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }}
+                      onClick={() => { setPwMember(m); setPwValue(""); setPwErr(""); }}
+                    >
+                      🔑 Password
+                    </button>
+                    <button className="btn-del" onClick={() => handleDeleteMember(m)}>{Icons.trash} Remove</button>
+                  </div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── ANNOUNCEMENTS ── */}
+        {activeTab === "announcements" && (
+          <div style={{ maxWidth: 560 }}>
+            <div className="a-card" style={{ marginBottom: "1.25rem" }}>
+              <div className="a-card-hdr"><span className="a-card-title">📢 Send Announcement</span></div>
+              <div className="a-card-body">
+                <p style={{ fontSize: ".82rem", color: "var(--g500)", marginTop: 0 }}>
+                  Every member gets this in their Alerts page (and a pop-up while the app is open).
+                </p>
+                <Toast msg={annMsg} type="ok" />
+                <Toast msg={annErr} type="err" />
+                <form onSubmit={handleSendAnnouncement}>
+                  <div className="form-row-a">
+                    <label className="form-lbl-a">Title (optional)</label>
+                    <input
+                      className="form-inp-a"
+                      type="text"
+                      maxLength={60}
+                      placeholder="e.g. Meeting"
+                      value={annTitle}
+                      onChange={e => setAnnTitle(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-row-a">
+                    <label className="form-lbl-a">Message ({annText.length}/300)</label>
+                    <textarea
+                      className="form-inp-a"
+                      rows={4}
+                      maxLength={300}
+                      placeholder="Write your message for all members…"
+                      value={annText}
+                      onChange={e => setAnnText(e.target.value)}
+                      style={{ resize: "vertical" }}
+                    />
+                  </div>
+                  <button className="btn-submit-a" type="submit" disabled={annSending}>
+                    {annSending ? "Sending…" : <>{Icons.check} Send to All Members</>}
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            <div className="a-card">
+              <div className="a-card-hdr"><span className="a-card-title">Sent Announcements</span></div>
+              <div className="a-card-body" style={{ padding: 0 }}>
+                {annList.length === 0 && (
+                  <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)", fontSize: ".88rem" }}>
+                    Nothing sent yet.
+                  </div>
+                )}
+                {annList.map(a => (
+                  <div className="del-row" key={a._id}>
+                    <div className="del-info">
+                      <div>
+                        <div className="del-name">{a.title ? `${a.title}: ` : ""}{a.message}</div>
+                        <div className="del-sub">
+                          {new Date(a.createdAt).toLocaleString("en-GB", {
+                            day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+                          })} · sent to {a.sentCount} member{a.sentCount !== 1 ? "s" : ""}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── SETTINGS (my email + password) ── */}
+        {activeTab === "settings" && (
+          <div style={{ maxWidth: 520 }}>
+            <div className="a-card" style={{ marginBottom: "1.25rem" }}>
+              <div className="a-card-hdr"><span className="a-card-title">✉️ Admin Login Email</span></div>
+              <div className="a-card-body">
+                <p style={{ margin: 0, fontSize: ".9rem" }}>
+                  <strong>{adminEmail || "…"}</strong>
+                </p>
+                <p style={{ fontSize: ".78rem", color: "var(--g500)", marginBottom: 0 }}>
+                  The admin email is fixed and cannot be changed from the app.
+                </p>
+              </div>
+            </div>
+
+            <div className="a-card">
+              <div className="a-card-hdr"><span className="a-card-title">🔑 Change Admin Password</span></div>
+              <div className="a-card-body">
+                <Toast msg={pwSMsg} type="ok" />
+                <Toast msg={pwSErr} type="err" />
+                <form onSubmit={handleChangeAdminPassword}>
+                  <div className="form-row-a">
+                    <label className="form-lbl-a">Current Password</label>
+                    <input
+                      className="form-inp-a"
+                      type="password"
+                      autoComplete="current-password"
+                      value={pwCur}
+                      onChange={e => setPwCur(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-row-a">
+                    <label className="form-lbl-a">New Password (min 8 characters)</label>
+                    <input
+                      className="form-inp-a"
+                      type="password"
+                      autoComplete="new-password"
+                      value={pwNew1}
+                      onChange={e => setPwNew1(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-row-a">
+                    <label className="form-lbl-a">Repeat New Password</label>
+                    <input
+                      className="form-inp-a"
+                      type="password"
+                      autoComplete="new-password"
+                      value={pwNew2}
+                      onChange={e => setPwNew2(e.target.value)}
+                    />
+                  </div>
+                  <button className="btn-submit-a" type="submit" disabled={pwSBusy}>
+                    {pwSBusy ? "Saving…" : <>{Icons.check} Change Password</>}
+                  </button>
+                </form>
+              </div>
             </div>
           </div>
         )}

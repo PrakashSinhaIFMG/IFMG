@@ -6,12 +6,17 @@
 
 const BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
-// ─── Token helpers ─────────────────────────────────────────────────────────────
+// ─── Token helpers (ADMIN) ─────────────────────────────────────────────────────
 export const getToken = () => localStorage.getItem("ifmg_token");
 export const setToken = (t) => localStorage.setItem("ifmg_token", t);
 export const clearToken = () => localStorage.removeItem("ifmg_token");
 
-// ─── Core fetch wrapper ────────────────────────────────────────────────────────
+// ─── Token helpers (MEMBER) ────────────────────────────────────────────────────
+export const getMemberToken = () => localStorage.getItem("ifmg_member_token");
+export const setMemberToken = (t) => localStorage.setItem("ifmg_member_token", t);
+export const clearMemberToken = () => localStorage.removeItem("ifmg_member_token");
+
+// ─── Core fetch wrapper (admin token) ──────────────────────────────────────────
 async function request(path, options = {}) {
   const token = getToken();
   const headers = { "Content-Type": "application/json", ...options.headers };
@@ -22,6 +27,21 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     // Surface the backend message, fallback to HTTP status text
+    throw new Error(data.message || res.statusText);
+  }
+  return data;
+}
+
+// ─── Core fetch wrapper (member token) ─────────────────────────────────────────
+async function memberRequest(path, options = {}) {
+  const token = getMemberToken();
+  const headers = { "Content-Type": "application/json", ...options.headers };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  const data = await res.json();
+
+  if (!res.ok) {
     throw new Error(data.message || res.statusText);
   }
   return data;
@@ -43,7 +63,7 @@ async function upload(path, formData) {
   return data;
 }
 
-// ─── Auth ──────────────────────────────────────────────────────────────────────
+// ─── Auth (admin) ──────────────────────────────────────────────────────────────
 export const authAPI = {
   login: (email, password) =>
     request("/auth/login", {
@@ -58,6 +78,27 @@ export const authAPI = {
       method: "POST",
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
+};
+
+// ─── Auth (member) ─────────────────────────────────────────────────────────────
+export const memberAuthAPI = {
+  login: (phone, password) =>
+    memberRequest("/auth/member-login", {
+      method: "POST",
+      body: JSON.stringify({ phone, password }),
+    }),
+
+  me: () => memberRequest("/auth/member-me"),
+
+  // Change my own password. The server sends back a fresh token — save it.
+  changePassword: async (currentPassword, newPassword) => {
+    const data = await memberRequest("/auth/member-change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (data.token) setMemberToken(data.token);
+    return data;
+  },
 };
 
 // ─── Cities ────────────────────────────────────────────────────────────────────
@@ -94,6 +135,9 @@ export const membersAPI = {
 
   getById: (id) => request(`/members/${id}`),
 
+  // Public — every active member (used for the "Give Work" dropdown)
+  getAll: () => request("/members?limit=500&page=1"),
+
   // Admin only
   create: (payload) =>
     request("/members", {
@@ -105,6 +149,13 @@ export const membersAPI = {
     request(`/members/${id}`, {
       method: "PATCH",
       body: JSON.stringify(updates),
+    }),
+
+  // Admin only — set or reset a member's login password
+  setPassword: (id, password) =>
+    request(`/members/${id}/password`, {
+      method: "PATCH",
+      body: JSON.stringify({ password }),
     }),
 
   deactivate: (id) =>
@@ -139,4 +190,98 @@ export const docsAPI = {
 
   deleteDoc: (memberId, docId) =>
     request(`/documents/${memberId}/${docId}`, { method: "DELETE" }),
+};
+
+// ─── Jobs ──────────────────────────────────────────────────────────────────────
+export const jobsAPI = {
+  // PUBLIC — no login needed
+  feed: () => request("/jobs/feed"),
+  leaderboard: () => request("/jobs/leaderboard"),
+
+  // Members only
+  list: () => memberRequest("/jobs"),
+
+  create: (payload) =>
+    memberRequest("/jobs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  setStatus: (id, status) =>
+    memberRequest(`/jobs/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
+  markPaid: (id) =>
+    memberRequest(`/jobs/${id}/payment`, { method: "PATCH" }),
+};
+
+// ─── Notifications (member only) ───────────────────────────────────────────────
+export const notificationsAPI = {
+  summary: () => memberRequest("/notifications/summary"),
+  list: () => memberRequest("/notifications"),
+  markRead: (id) => memberRequest(`/notifications/${id}/read`, { method: "PATCH" }),
+  markAllRead: () => memberRequest("/notifications/read-all", { method: "PATCH" }),
+};
+
+// ─── Member's own documents (needs member login) ─────────────────────────────
+// Upload a file using the MEMBER login token
+async function memberUpload(path, formData) {
+  const token = getMemberToken();
+  const headers = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(`${BASE_URL}${path}`, { method: "POST", headers, body: formData });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || res.statusText);
+  return data;
+}
+
+export const memberDocsAPI = {
+  list: () => memberRequest("/documents/me"),
+
+  // memberId must be the logged-in member's own id (the server double-checks)
+  upload: (memberId, file, docType) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("docType", docType);
+    return memberUpload(`/documents/upload/${memberId}`, fd);
+  },
+
+  remove: (docId) =>
+    memberRequest(`/documents/me/${docId}`, { method: "DELETE" }),
+};
+
+// ─── Announcements (admin only) ──────────────────────────────────────────────
+export const announcementsAPI = {
+  send: (title, message) =>
+    request("/announcements", { method: "POST", body: JSON.stringify({ title, message }) }),
+  list: () => request("/announcements"),
+};
+
+// ─── Applications (admin only) — used for the pending badge ─────────────────
+export const applicationsAPI = {
+  pending: () => request("/applications?status=pending"),
+};
+
+// ─── Phone notification bar (push) ──────────────────────────────────────────
+export const pushAPI = {
+  // Public: the browser needs this key to subscribe
+  publicKey: () => request("/push/public-key"),
+
+  subscribe: (subscription) =>
+    memberRequest("/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify({ subscription }),
+    }),
+
+  // Uses an explicit token, because it runs while the member is logging out
+  unsubscribe: async (endpoint, token) => {
+    const res = await fetch(`${BASE_URL}/push/unsubscribe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ endpoint }),
+    });
+    return res.ok;
+  },
 };

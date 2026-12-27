@@ -1,7 +1,20 @@
 import { useState, useEffect } from "react";
 import { Icons } from "./Icons";
 
-export default function Navbar({ page, goHome, onAdminClick }) {
+export default function Navbar({
+  page,
+  goHome,
+  onAdminClick,
+  member,
+  unread = 0,
+  onMemberLoginClick,
+  onMemberLogout,
+  onGoJobs,
+  onGoActivity,
+  onGoLeaderboard,
+  onGoAlerts,
+  onGoProfile,
+}) {
   const [sh, setSh]                   = useState(false);
   const [menuOpen, setMenuOpen]       = useState(false);
   const [deferredPrompt, setPrompt]   = useState(null);
@@ -66,7 +79,16 @@ export default function Navbar({ page, goHome, onAdminClick }) {
     onAdminClick();
   };
 
-  const showBtn = installState !== "hidden";
+  const handleMemberClick = () => {
+    setMenuOpen(false);
+    if (member) onMemberLogout();
+    else onMemberLoginClick();
+  };
+
+  const showBtn   = installState !== "hidden";
+  const firstName = member?.name ? member.name.split(" ")[0] : "";
+  const initial   = member?.name ? member.name.trim()[0].toUpperCase() : "";
+  const badge     = unread > 9 ? "9+" : unread;
 
   return (
     <>
@@ -95,17 +117,68 @@ export default function Navbar({ page, goHome, onAdminClick }) {
             >
               {Icons.home} Home
             </button>
-            <button className="nav-btn-outline" onClick={handleAdminClick}>
-              {Icons.lock} Admin Login
+            <button
+              className={`nav-link${page === "activity" ? " act" : ""}`}
+              onClick={onGoActivity}
+            >
+              Group Work
             </button>
+            <button
+              className={`nav-link${page === "leaderboard" ? " act" : ""}`}
+              onClick={onGoLeaderboard}
+            >
+              Leaderboard
+            </button>
+            <button
+              className={`nav-link${page === "jobs" ? " act" : ""}`}
+              onClick={onGoJobs}
+            >
+              My Work Board
+            </button>
+            {member && (
+              <button
+                className={`nav-link${page === "myprofile" ? " act" : ""}`}
+                onClick={onGoProfile}
+              >
+                My Profile
+              </button>
+            )}
+
+            {member ? (
+              <>
+                <button
+                  className="nav-bell"
+                  onClick={onGoAlerts}
+                  aria-label="Alerts"
+                  title="Alerts"
+                >
+                  🔔
+                  {unread > 0 && <span className="nav-badge">{badge}</span>}
+                </button>
+                <span className="nav-me" title={member.name}>{initial}</span>
+                <button className="nav-btn-outline" onClick={handleMemberClick}>
+                  Logout ({firstName})
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="nav-btn-outline" onClick={handleMemberClick}>
+                  {Icons.lock} Member Login
+                </button>
+                <button className="nav-btn-outline" onClick={handleAdminClick}>
+                  {Icons.lock} Admin Login
+                </button>
+              </>
+            )}
+
             {showBtn && (
               <button className="install-btn visible" onClick={handleInstall}>
                 {Icons.download} Install App
               </button>
             )}
-<a href="tel:9102469999" className="nav-cta">
-  {Icons.phone} Call Now
-</a>
+            <a href="tel:9102469999" className="nav-cta">
+              {Icons.phone} Call Now
+            </a>
           </div>
 
           <button
@@ -126,18 +199,63 @@ export default function Navbar({ page, goHome, onAdminClick }) {
           >
             {Icons.home} Home
           </button>
-          <button className="mobile-menu-link" onClick={handleAdminClick}>
-            {Icons.lock} Admin Login
+          <button
+            className={`mobile-menu-link${page === "activity" ? " act" : ""}`}
+            onClick={() => { setMenuOpen(false); onGoActivity(); }}
+          >
+            🤝 Group Work
           </button>
+          <button
+            className={`mobile-menu-link${page === "leaderboard" ? " act" : ""}`}
+            onClick={() => { setMenuOpen(false); onGoLeaderboard(); }}
+          >
+            🏆 Leaderboard
+          </button>
+          <button
+            className={`mobile-menu-link${page === "jobs" ? " act" : ""}`}
+            onClick={() => { setMenuOpen(false); onGoJobs(); }}
+          >
+            💼 My Work Board
+          </button>
+
+          {member ? (
+            <>
+              <button
+                className={`mobile-menu-link${page === "myprofile" ? " act" : ""}`}
+                onClick={() => { setMenuOpen(false); onGoProfile(); }}
+              >
+                👤 My Profile
+              </button>
+              <button
+                className={`mobile-menu-link${page === "alerts" ? " act" : ""}`}
+                onClick={() => { setMenuOpen(false); onGoAlerts(); }}
+              >
+                🔔 Alerts{unread > 0 ? ` (${badge})` : ""}
+              </button>
+              <button className="mobile-menu-link" onClick={handleMemberClick}>
+                🚪 Logout ({firstName})
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="mobile-menu-link" onClick={handleMemberClick}>
+                {Icons.lock} Member Login
+              </button>
+              <button className="mobile-menu-link" onClick={handleAdminClick}>
+                {Icons.lock} Admin Login
+              </button>
+            </>
+          )}
+
           <div className="mobile-divider" />
           {showBtn && (
             <button className="mobile-install-btn" onClick={handleInstall}>
               {Icons.download} Install App
             </button>
           )}
-<a href="tel:9102469999" className="mobile-cta">
-  {Icons.phone} Call Now
-</a>
+          <a href="tel:9102469999" className="mobile-cta">
+            {Icons.phone} Call Now
+          </a>
         </div>
       )}
     </>

@@ -9,13 +9,25 @@
     <meta name="mobile-web-app-capable" content="yes"/>
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
     <meta name="apple-mobile-web-app-title" content="IFMG"/>
-    <!-- Add these inside <head> after your existing metas -->
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-<meta http-equiv="Pragma" content="no-cache" />
-<meta http-equiv="Expires" content="0" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
     <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png"/>
     <link rel="manifest" href="%PUBLIC_URL%/manifest.json"/>
     <title>IFMG — India's First Movers Group</title>
+
+    <!-- Catch the "install this app" event as early as possible -->
+    <script>
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__ifmgInstallEvent = e;
+        window.dispatchEvent(new Event("ifmg-install-ready"));
+      });
+      window.addEventListener("appinstalled", function () {
+        window.__ifmgInstallEvent = null;
+        window.dispatchEvent(new Event("ifmg-installed"));
+      });
+    </script>
 
     <style>
       body { margin: 0; background: #0d1b2a; }
@@ -34,7 +46,6 @@
         animation: splashExit .5s ease 2.5s both;
         pointer-events: none;
       }
-      /* After animation completes, fully hide so React UI is clickable */
       @keyframes splashExit {
         0%   { opacity: 1; visibility: visible; }
         100% { opacity: 0; visibility: hidden; }
@@ -47,24 +58,14 @@
         gap: 1.1rem;
         animation: spPop .55s cubic-bezier(.34,1.56,.64,1) both;
       }
-      .sp-icon {
-        width: 82px;
-        height: 82px;
-        background: #e8570a;
-        border-radius: 22px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      /* The IFMG logo image (replaces the old orange truck box) */
+      .sp-img {
+        width: 120px;
+        height: 120px;
+        object-fit: contain;
+        border-radius: 26px;
         box-shadow: 0 14px 44px rgba(232,87,10,.45);
-      }
-      .sp-icon svg {
-        width: 46px;
-        height: 46px;
-        fill: none;
-        stroke: #fff;
-        stroke-width: 2;
-        stroke-linecap: round;
-        stroke-linejoin: round;
+        animation: spGlow 2s ease-in-out infinite alternate;
       }
       .sp-name {
         font-family: Georgia, 'Times New Roman', serif;
@@ -95,12 +96,15 @@
         height: 100%;
         background: #e8570a;
         border-radius: 100px;
-        /* Bar fills over 2s, then splash fades at 2.5s */
         animation: spBar 2s ease both;
       }
 
       @keyframes spPop { from { opacity:0; transform:scale(.82); } to { opacity:1; transform:scale(1); } }
       @keyframes spBar { from { width:0%; } to { width:100%; } }
+      @keyframes spGlow {
+        from { box-shadow: 0 10px 30px rgba(232,87,10,.25); }
+        to   { box-shadow: 0 14px 54px rgba(232,87,10,.6); }
+      }
     </style>
   </head>
   <body>
@@ -109,14 +113,7 @@
     <!-- SPLASH — dismisses itself via CSS after 2.5s, no JS required -->
     <div id="splash">
       <div class="sp-logo">
-        <div class="sp-icon">
-          <svg viewBox="0 0 24 24">
-            <rect x="1" y="3" width="15" height="13" rx="1"/>
-            <path d="M16 8h4l3 3v5h-7V8z"/>
-            <circle cx="5.5" cy="18.5" r="2.5"/>
-            <circle cx="18.5" cy="18.5" r="2.5"/>
-          </svg>
-        </div>
+        <img class="sp-img" src="%PUBLIC_URL%/logo512.png" alt="IFMG logo"/>
         <div>
           <div class="sp-name">IFM<span>G</span></div>
           <div class="sp-tag">India's First Movers Group</div>

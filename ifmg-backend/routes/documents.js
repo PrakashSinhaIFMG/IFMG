@@ -1,15 +1,78 @@
 const express  = require("express");
+const jwt      = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const Member   = require("../models/Member");
-const { protect }       = require("../middleware/auth");
+const { protect, protectMember } = require("../middleware/auth");
 const { cloudinary, uploadDocument } = require("../config/cloudinary");
 
 const router = express.Router();
 
+// ─── Security helpers ─────────────────────────────────────────────────────────
+// Documents a MEMBER is allowed to upload
+const MEMBER_TYPES = [
+  "Profile Photo", "Aadhar Card Front", "Aadhar Card Back", "PAN Card",
+  "GST Certificate", "MSME Certificate", "Electricity Bill", "Office Photo",
+];
+// Admin may also use the older types that already exist in the database
+const ADMIN_TYPES = [
+  ...MEMBER_TYPES, "Aadhar Card", "Driving Licence", "Police Clearance", "Other",
+];
+
+// Who may upload for :memberId?  -> the admin, or that SAME member. Nobody else.
+// This runs BEFORE the file is accepted, so a stranger's file never reaches Cloudinary.
+async function uploadGuard(req, res, next) {
+  const { memberId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(memberId)) {
+    return res.status(400).json({ success: false, message: "Invalid member." });
+  }
+  const header = req.headers.authorization || "";
+  if (!header.startsWith("Bearer ")) {
+    return res.status(401).json({ success: false, message: "Please log in to upload documents." });
+  }
+  let decoded;
+  try {
+    decoded = jwt.verify(header.split(" ")[1], process.env.JWT_SECRET, { algorithms: ["HS256"] });
+  } catch (e) {
+    return res.status(401).json({ success: false, message: "Invalid or expired login." });
+  }
+  if (decoded.role === "member") {
+    if (String(decoded.id) !== String(memberId)) {
+      return res.status(403).json({ success: false, message: "You can only upload your own documents." });
+    }
+    return protectMember(req, res, next);
+  }
+  return protect(req, res, next); // admin
+}
+
+// Delete a file from Cloudinary (tries image, then raw). Never throws.
+async function destroyAsset(publicId) {
+  if (!publicId) return;
+  for (const resource_type of ["image", "raw"]) {
+    try {
+      const r = await cloudinary.uploader.destroy(publicId, { resource_type });
+      if (r && r.result === "ok") return;
+    } catch (e) { /* try next */ }
+  }
+}
+
+const shapeDoc = (d) => ({
+  id:       d._id,
+  type:     d.type,
+  icon:     d.icon,
+  status:   d.status,
+  fileUrl:  d.fileUrl,
+  mimeType: d.mimeType,
+  date:     new Date(d.uploadedAt).toLocaleDateString("en-GB", {
+    day: "2-digit", month: "short", year: "numeric",
+  }),
+});
+
 // ─── POST /api/documents/upload/:memberId ─────────────────────────────────────
-// Public — members upload their own documents (no admin token required)
+// Admin, OR the logged-in member uploading to THEIR OWN id. Nobody else.
 router.post(
   "/upload/:memberId",
-  uploadDocument.single("file"), // ← protect removed so members can upload
+  uploadGuard,
+  uploadDocument.single("file"),
   async (req, res) => {
     try {
       const { memberId } = req.params;
@@ -19,9 +82,16 @@ router.post(
         return res.status(400).json({ success: false, message: "No file uploaded." });
       }
 
+      // Only known document types are accepted
+      const allowedTypes = req.admin ? ADMIN_TYPES : MEMBER_TYPES;
+      if (typeof docType !== "string" || !allowedTypes.includes(docType)) {
+        await destroyAsset(req.file.filename);
+        return res.status(400).json({ success: false, message: "Invalid document type." });
+      }
+
       const member = await Member.findById(memberId);
       if (!member || !member.isActive) {
-        await cloudinary.uploader.destroy(req.file.filename);
+        await destroyAsset(req.file.filename);
         return res.status(404).json({ success: false, message: "Member not found." });
       }
 
@@ -38,7 +108,7 @@ router.post(
       };
 
       const newDoc = {
-        type:               docType || "Other",
+        type:               docType,
         icon:               iconMap[docType] || "fileText",
         status:             "verified", // auto-verified on upload
         cloudinaryPublicId: req.file.filename,
@@ -98,6 +168,47 @@ router.post(
     }
   }
 );
+
+// ─── GET /api/documents/me ────────────────────────────────────────────────────
+// A logged-in member sees ONLY their own documents (id comes from the login token)
+router.get("/me", protectMember, async (req, res) => {
+  res.json({
+    success: true,
+    member: {
+      id:            req.member._id,
+      name:          req.member.name,
+      phone:         req.member.phone,
+      profilePicUrl: req.member.profilePicUrl || null,
+    },
+    docs: req.member.docs.map(shapeDoc),
+  });
+});
+
+// ─── DELETE /api/documents/me/:docId ──────────────────────────────────────────
+// A member can delete only a document inside their OWN list
+router.delete("/me/:docId", protectMember, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.docId)) {
+      return res.status(400).json({ success: false, message: "Invalid document." });
+    }
+    const member = req.member;
+    const doc = member.docs.id(req.params.docId);
+    if (!doc) return res.status(404).json({ success: false, message: "Document not found." });
+
+    await destroyAsset(doc.cloudinaryPublicId);
+    if (doc.type === "Profile Photo") {
+      member.profilePicUrl = undefined;
+      member.profilePicPublicId = undefined;
+    }
+    member.docs.pull({ _id: doc._id });
+    await member.save();
+
+    res.json({ success: true, message: "Document deleted." });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: "Failed to delete document." });
+  }
+});
 
 // ─── PATCH /api/documents/:memberId/:docId/verify ─────────────────────────────
 router.patch("/:memberId/:docId/verify", protect, async (req, res) => {

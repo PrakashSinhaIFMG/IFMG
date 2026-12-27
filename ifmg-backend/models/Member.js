@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const bcrypt   = require("bcryptjs");
 
 const documentSchema = new mongoose.Schema(
   {
@@ -61,6 +62,12 @@ const memberSchema = new mongoose.Schema(
       trim:      true,
       lowercase: true,
     },
+    // Member login password (hashed). Never returned in queries by default.
+    password: {
+      type:      String,
+      minlength: [6, "Password must be at least 6 characters"],
+      select:    false,
+    },
     city: {
       type:     mongoose.Schema.Types.ObjectId,
       ref:      "City",
@@ -81,6 +88,7 @@ const memberSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Make initials from name
 memberSchema.pre("save", function (next) {
   if (this.isModified("name")) {
     this.initials = this.name
@@ -92,5 +100,18 @@ memberSchema.pre("save", function (next) {
   }
   next();
 });
+
+// Hash password before saving (only when it was changed)
+memberSchema.pre("save", async function (next) {
+  if (!this.isModified("password") || !this.password) return next();
+  this.password = await bcrypt.hash(this.password, 12);
+  next();
+});
+
+// Compare password at login
+memberSchema.methods.comparePassword = async function (candidate) {
+  if (!this.password) return false;
+  return bcrypt.compare(candidate, this.password);
+};
 
 module.exports = mongoose.model("Member", memberSchema);

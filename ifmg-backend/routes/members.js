@@ -97,16 +97,22 @@ router.get("/:id", async (req, res) => {
 
 // ─── POST /api/members ────────────────────────────────────────────────────────
 // Admin only — accepts multipart/form-data (profilePic optional)
+// Optional "password" field lets the admin give the member a login password.
 router.post(
   "/",
   protect,
   uploadProfile.single("profilePic"),
   async (req, res) => {
-    const { name, phone, email, cityId } = req.body;
+    const { name, phone, email, cityId, password } = req.body;
 
     if (!name || !phone || !cityId) {
       if (req.file) await cloudinary.uploader.destroy(req.file.filename);
       return res.status(400).json({ success: false, message: "Name, phone, and cityId are required." });
+    }
+
+    if (password && password.length < 8) {
+      if (req.file) await cloudinary.uploader.destroy(req.file.filename);
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
     }
 
     try {
@@ -117,6 +123,7 @@ router.post(
       }
 
       const memberData = { name, phone, email, city: cityId };
+      if (password) memberData.password = password; // hashed by the pre-save hook
       if (req.file) {
         memberData.profilePicUrl      = req.file.path;      // Cloudinary secure URL
         memberData.profilePicPublicId = req.file.filename;  // For future deletion
@@ -160,6 +167,29 @@ router.patch("/:id", protect, uploadProfile.single("profilePic"), async (req, re
     res.json({ success: true, member });
   } catch (err) {
     res.status(500).json({ success: false, message: "Failed to update member." });
+  }
+});
+
+// ─── PATCH /api/members/:id/password ──────────────────────────────────────────
+// Admin only — set or reset a member's login password
+router.patch("/:id/password", protect, async (req, res) => {
+  const { password } = req.body;
+
+  if (!password || password.length < 8) {
+    return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+  }
+
+  try {
+    const member = await Member.findById(req.params.id);
+    if (!member) return res.status(404).json({ success: false, message: "Member not found." });
+
+    member.password = password; // hashed by the pre-save hook
+    await member.save({ validateBeforeSave: false });
+
+    res.json({ success: true, message: "Member password set." });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: "Failed to set password." });
   }
 });
 

@@ -126,7 +126,11 @@ router.get("/", protect, async (req, res) => {
 // ─── POST /api/applications/:id/approve ──────────────────────────────────────
 router.post("/:id/approve", protect, async (req, res) => {
   try {
-    const { cityId } = req.body;
+    const { cityId, password } = req.body;
+    if (password !== undefined && password !== "" &&
+        (typeof password !== "string" || password.length < 8 || password.length > 128)) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+    }
     if (!cityId) {
       return res.status(400).json({ success: false, message: "cityId is required to approve." });
     }
@@ -178,6 +182,7 @@ router.post("/:id/approve", protect, async (req, res) => {
       city:          city._id,              // always use resolved ObjectId
       profilePicUrl: profileDoc?.fileUrl || null,
       docs:          memberDocs,
+      ...(password ? { password } : {}),   // hashed automatically when saved
     });
 
     await City.findByIdAndUpdate(city._id, { $inc: { memberCount: 1 } });
