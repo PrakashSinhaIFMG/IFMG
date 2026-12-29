@@ -789,8 +789,8 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                     </div>
                     <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
                       {d.fileUrl && (pdf
-                        ? <a className="btn-submit-a" style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0, textDecoration: "none" }} href={d.fileUrl} target="_blank" rel="noopener noreferrer">View</a>
-                        : <button className="btn-submit-a" style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }} onClick={() => setDocPrev2(d)}>View</button>
+                        ? <a className="btn-submit-a" style={{ padding: ".4rem .75rem", fontSize: ".78rem", marginBottom: 0, textDecoration: "none", width: "auto", whiteSpace: "nowrap", flex: "0 0 auto" }} href={d.fileUrl} target="_blank" rel="noopener noreferrer">View</a>
+                        : <button className="btn-submit-a" style={{ padding: ".4rem .75rem", fontSize: ".78rem", marginBottom: 0, width: "auto", whiteSpace: "nowrap", flex: "0 0 auto" }} onClick={() => setDocPrev2(d)}>View</button>
                       )}
                       <button className="btn-del" onClick={() => handleDeleteMemberDoc(docMember, d)}>{Icons.trash}</button>
                     </div>
@@ -1366,8 +1366,8 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                 <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)", fontSize: ".88rem" }}>No members found.</div>
               )}
               {membersList.map(m => (
-                <div className="del-row" key={m.id}>
-                  <div className="del-info">
+                <div className="del-row" key={m.id} style={{ flexWrap: "wrap", rowGap: ".6rem" }}>
+                  <div className="del-info" style={{ flex: "1 1 100%", minWidth: 0 }}>
                     {m.profilePicUrl
                       ? <img src={m.profilePicUrl} alt={m.name} style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
                       : <div className="del-doc-icon" style={{ borderRadius: "50%", background: "var(--g100)" }}>{Icons.users}</div>
@@ -1377,17 +1377,17 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                       <div className="del-sub">{m.city?.name || ""} · {m.phone}</div>
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: ".4rem", flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <div style={{ display: "flex", gap: ".4rem", flex: "1 1 100%", flexWrap: "wrap", justifyContent: "flex-start" }}>
                     <button
                       className="btn-submit-a"
-                      style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }}
+                      style={{ padding: ".4rem .75rem", fontSize: ".78rem", marginBottom: 0, width: "auto", whiteSpace: "nowrap", flex: "0 0 auto" }}
                       onClick={() => setDocMember(m)}
                     >
                       📄 Documents ({(m.docs || []).length})
                     </button>
                     <button
                       className="btn-submit-a"
-                      style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }}
+                      style={{ padding: ".4rem .75rem", fontSize: ".78rem", marginBottom: 0, width: "auto", whiteSpace: "nowrap", flex: "0 0 auto" }}
                       onClick={() => { setPwMember(m); setPwValue(""); setPwErr(""); }}
                     >
                       🔑 Password
@@ -1462,8 +1462,8 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                         {badge(j.paymentStatus, j.paymentStatus === "paid" ? "#16a34a" : "#dc2626")}
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
-                      <button className="btn-submit-a" style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }} onClick={() => openEditJob(j)}>
+                    <div style={{ display: "flex", gap: ".4rem", flex: "1 1 100%", flexWrap: "wrap" }}>
+                      <button className="btn-submit-a" style={{ padding: ".4rem .75rem", fontSize: ".78rem", marginBottom: 0, width: "auto", whiteSpace: "nowrap", flex: "0 0 auto" }} onClick={() => openEditJob(j)}>
                         ✏️ Edit
                       </button>
                       <button className="btn-del" onClick={() => handleDeleteJob(j)}>{Icons.trash} Delete</button>
