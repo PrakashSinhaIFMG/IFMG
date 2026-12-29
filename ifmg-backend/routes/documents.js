@@ -179,6 +179,7 @@ router.get("/me", protectMember, async (req, res) => {
       name:          req.member.name,
       phone:         req.member.phone,
       profilePicUrl: req.member.profilePicUrl || null,
+      officeAddress: req.member.officeAddress || "",
     },
     docs: req.member.docs.map(shapeDoc),
   });

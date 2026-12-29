@@ -80,6 +80,7 @@ router.get("/", async (req, res) => {
         joined:        m.joined,
         city:          m.city,
         profilePicUrl: m.profilePicUrl || null,
+        officeAddress: m.officeAddress || "",
       };
       // Everyone else: NO documents and NO email
       if (!admin) return { ...base, docs: [], docsHidden: true };
@@ -130,6 +131,7 @@ router.get("/:id", async (req, res) => {
         joined:        member.joined,
         city:          member.city,
         profilePicUrl: member.profilePicUrl || null,
+        officeAddress: member.officeAddress || "",
         docs:          [],
         docsHidden:    true,
       },
@@ -147,7 +149,7 @@ router.post(
   protect,
   uploadProfile.single("profilePic"),
   async (req, res) => {
-    const { name, phone, email, cityId, password } = req.body;
+    const { name, phone, email, cityId, password, officeAddress } = req.body;
 
     if (!name || !phone || !cityId) {
       if (req.file) await cloudinary.uploader.destroy(req.file.filename);
@@ -167,6 +169,9 @@ router.post(
       }
 
       const memberData = { name, phone, email, city: cityId };
+      if (typeof officeAddress === "string" && officeAddress.trim()) {
+        memberData.officeAddress = officeAddress.trim().slice(0, 300);
+      }
       if (password) memberData.password = password; // hashed by the pre-save hook
       if (req.file) {
         memberData.profilePicUrl      = req.file.path;      // Cloudinary secure URL
@@ -189,7 +194,7 @@ router.post(
 // ─── PATCH /api/members/:id ───────────────────────────────────────────────────
 router.patch("/:id", protect, uploadProfile.single("profilePic"), async (req, res) => {
   try {
-    const allowed = ["name", "phone", "email", "isActive"];
+    const allowed = ["name", "phone", "email", "isActive", "officeAddress"];
     const updates = {};
     allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
 

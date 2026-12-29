@@ -62,12 +62,24 @@ const memberSchema = new mongoose.Schema(
       trim:      true,
       lowercase: true,
     },
+    // Office / system address (shown on the public member profile)
+    officeAddress: {
+      type:      String,
+      trim:      true,
+      maxlength: [300, "Address is too long"],
+      default:   "",
+    },
     // Member login password (hashed). Never returned in queries by default.
     password: {
       type:      String,
-      minlength: [6, "Password must be at least 6 characters"],
+      minlength: [8, "Password must be at least 8 characters"],
       select:    false,
     },
+    // Security: tokens issued before this time are rejected (after a password change)
+    passwordChangedAt: Date,
+    // Security: lock the account for a while after too many wrong passwords
+    loginAttempts: { type: Number, default: 0, select: false },
+    lockUntil:     { type: Date, select: false },
     city: {
       type:     mongoose.Schema.Types.ObjectId,
       ref:      "City",
@@ -105,6 +117,7 @@ memberSchema.pre("save", function (next) {
 memberSchema.pre("save", async function (next) {
   if (!this.isModified("password") || !this.password) return next();
   this.password = await bcrypt.hash(this.password, 12);
+  this.passwordChangedAt = new Date(Date.now() - 1000);
   next();
 });
 

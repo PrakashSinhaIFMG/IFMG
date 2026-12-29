@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Icons } from "./Icons";
-import { citiesAPI, membersAPI, docsAPI, announcementsAPI, authAPI } from "../services/api";
+import { citiesAPI, membersAPI, docsAPI, announcementsAPI, authAPI, jobsAPI } from "../services/api";
 import ReactCrop from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 
@@ -23,6 +23,8 @@ const NAV_ITEMS = [
   { id: "delete-doc",    icon: Icons.trash,     label: "Delete Document" },
   { id: "cities",        icon: Icons.building,  label: "Manage Cities"   },
   { id: "del-member",    icon: Icons.users,     label: "Manage Members"  },
+  { id: "workboard",     icon: "📋",            label: "Work Board"      },
+  { id: "leaderboard",   icon: "🏆",            label: "Leaderboard"     },
   { id: "settings",      icon: "⚙️",            label: "Settings"        },
 ];
 
@@ -153,7 +155,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   const [cityMsg, setCityMsg]    = useState("");
 
   // Add member
-  const [memForm, setMemForm] = useState({ name: "", phone: "", email: "", cityId: "", password: "" });
+  const [memForm, setMemForm] = useState({ name: "", phone: "", email: "", cityId: "", password: "", officeAddress: "" });
   const [memErr, setMemErr]   = useState("");
   const [memMsg, setMemMsg]   = useState("");
   const [memLoading, setMemL] = useState(false);
@@ -190,6 +192,23 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   const [delMemErr, setDelMemErr]     = useState("");
 
   // Set / reset a member's login password
+  // Member documents viewer (opened from Manage Members)
+  const [docMember, setDocMember]   = useState(null);
+  const [docPreview2, setDocPrev2]  = useState(null);
+
+  // Work Board + Leaderboard
+  const [jobs, setJobs]             = useState([]);
+  const [jobsLoading, setJobsL]     = useState(false);
+  const [jobFilter, setJobFilter]   = useState("all");
+  const [payFilter, setPayFilter]   = useState("all");
+  const [editJob, setEditJob]       = useState(null);
+  const [jobForm, setJobForm]       = useState({ title: "", description: "", amount: "", status: "assigned", paymentStatus: "unpaid" });
+  const [jobBusy, setJobBusy]       = useState(false);
+  const [jobMsg, setJobMsg]         = useState("");
+  const [jobErr, setJobErr]         = useState("");
+  const [board, setBoard]           = useState([]);
+  const [boardLoading, setBoardL]   = useState(false);
+
   const [pwMember, setPwMember]     = useState(null);
   const [pwValue, setPwValue]       = useState("");
   const [pwErr, setPwErr]           = useState("");
@@ -234,6 +253,8 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
     if (activeTab === "applications")  fetchApplications();
     if (activeTab === "announcements") fetchAnnouncements();
     if (activeTab === "settings")      fetchAdminInfo();
+    if (activeTab === "workboard")     fetchJobs();
+    if (activeTab === "leaderboard")   fetchBoard();
     // eslint-disable-next-line
   }, [activeTab]);
 
@@ -289,6 +310,76 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
       setMembersList(data.members || []);
     } catch { /* ignore */ }
     finally { setMembersL(false); }
+  }
+
+  async function fetchJobs() {
+    setJobsL(true); setJobErr("");
+    try { const d = await jobsAPI.adminAll(); setJobs(d.jobs || []); }
+    catch (err) { setJobErr(err.message || "Failed to load work."); }
+    finally { setJobsL(false); }
+  }
+
+  async function fetchBoard() {
+    setBoardL(true);
+    try { const d = await jobsAPI.leaderboard(); setBoard(d.leaderboard || []); }
+    catch { /* ignore */ }
+    finally { setBoardL(false); }
+  }
+
+  function openEditJob(j) {
+    setEditJob(j);
+    setJobForm({
+      title:         j.title || "",
+      description:   j.description || "",
+      amount:        String(j.amount ?? ""),
+      status:        j.status,
+      paymentStatus: j.paymentStatus,
+    });
+    setJobErr("");
+  }
+
+  async function handleSaveJob() {
+    if (!editJob) return;
+    if (!jobForm.title.trim()) { setJobErr("Title is required."); return; }
+    if (jobForm.amount === "" || Number.isNaN(Number(jobForm.amount)) || Number(jobForm.amount) < 0) {
+      setJobErr("Amount must be a valid number."); return;
+    }
+    setJobBusy(true); setJobErr("");
+    try {
+      const d = await jobsAPI.adminUpdate(editJob._id, {
+        title:         jobForm.title,
+        description:   jobForm.description,
+        amount:        Number(jobForm.amount),
+        status:        jobForm.status,
+        paymentStatus: jobForm.paymentStatus,
+      });
+      setJobs(prev => prev.map(x => (x._id === editJob._id ? d.job : x)));
+      setEditJob(null);
+      setJobMsg("Work updated. Both members were notified.");
+      setTimeout(() => setJobMsg(""), 4000);
+    } catch (err) { setJobErr(err.message || "Failed to update."); }
+    finally { setJobBusy(false); }
+  }
+
+  async function handleDeleteJob(j) {
+    if (!window.confirm(`Delete the work "${j.title}"? This cannot be undone.`)) return;
+    setJobErr(""); setJobMsg("");
+    try {
+      await jobsAPI.adminDelete(j._id);
+      setJobs(prev => prev.filter(x => x._id !== j._id));
+      setJobMsg("Work deleted."); setTimeout(() => setJobMsg(""), 3000);
+    } catch (err) { setJobErr(err.message || "Failed to delete."); }
+  }
+
+  // Delete one document from the member documents popup
+  async function handleDeleteMemberDoc(member, doc) {
+    if (!window.confirm(`Delete "${doc.type}" of ${member.name}?`)) return;
+    try {
+      await docsAPI.deleteDoc(member.id, doc.id);
+      const left = (member.docs || []).filter(d => d.id !== doc.id);
+      setDocMember({ ...member, docs: left });
+      setMembersList(prev => prev.map(m => (m.id === member.id ? { ...m, docs: left } : m)));
+    } catch (err) { window.alert(err.message || "Failed to delete."); }
   }
 
   async function fetchAdminInfo() {
@@ -370,7 +461,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
   async function handleAddMember(e) {
     e.preventDefault();
     setMemErr(""); setMemMsg("");
-    const { name, phone, email, cityId, password } = memForm;
+    const { name, phone, email, cityId, password, officeAddress } = memForm;
     if (!name || !phone || !cityId) { setMemErr("Name, phone, and city are required."); return; }
     if (password && password.length < 8) { setMemErr("Password must be at least 8 characters."); return; }
     setMemL(true);
@@ -379,6 +470,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
       fd.append("name", name); fd.append("phone", phone);
       fd.append("email", email); fd.append("cityId", cityId);
       if (password) fd.append("password", password);
+      if (officeAddress) fd.append("officeAddress", officeAddress);
       if (profileBlob) fd.append("profilePic", profileBlob, "profile.jpg");
       const res  = await fetch(`${BASE}/members`, {
         method: "POST",
@@ -388,7 +480,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed");
       setMemMsg(`Member "${name}" registered successfully.`);
-      setMemForm({ name: "", phone: "", email: "", cityId: "", password: "" });
+      setMemForm({ name: "", phone: "", email: "", cityId: "", password: "", officeAddress: "" });
       setProfileBlob(null); setProfilePrev(null);
       setTimeout(() => setMemMsg(""), 4000);
     } catch (err) { setMemErr(err.message || "Failed to register member."); }
@@ -669,6 +761,128 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
         </div>
       )}
 
+      {/* Member documents modal (admin only) */}
+      {docMember && (
+        <div className="modal-overlay" style={{ zIndex: 9999 }}>
+          <div className="modal-box" style={{ maxWidth: 520, width: "95vw", maxHeight: "88vh", display: "flex", flexDirection: "column" }}>
+            <div className="modal-top">
+              <div className="modal-title">📄 {docMember.name}'s Documents</div>
+            </div>
+            <div style={{ padding: ".5rem 0", overflowY: "auto", flex: 1 }}>
+              {(docMember.docs || []).length === 0 && (
+                <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)", fontSize: ".88rem" }}>
+                  No documents uploaded yet.
+                </div>
+              )}
+              {(docMember.docs || []).map(d => {
+                const pdf = (d.mimeType || "").includes("pdf") || (d.fileUrl || "").toLowerCase().includes(".pdf");
+                return (
+                  <div className="del-row" key={d.id}>
+                    <div className="del-info">
+                      {d.fileUrl && !pdf
+                        ? <img src={d.fileUrl} alt={d.type} style={{ width: 44, height: 44, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
+                        : <div className="del-doc-icon">{DOC_ICON_MAP[d.icon] || Icons.fileText}</div>}
+                      <div>
+                        <div className="del-name">{d.type}</div>
+                        <div className="del-sub">{d.date ? `Uploaded ${d.date}` : ""}{d.status ? ` · ${d.status}` : ""}</div>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
+                      {d.fileUrl && (pdf
+                        ? <a className="btn-submit-a" style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0, textDecoration: "none" }} href={d.fileUrl} target="_blank" rel="noopener noreferrer">View</a>
+                        : <button className="btn-submit-a" style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }} onClick={() => setDocPrev2(d)}>View</button>
+                      )}
+                      <button className="btn-del" onClick={() => handleDeleteMemberDoc(docMember, d)}>{Icons.trash}</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ padding: "1rem" }}>
+              <button className="btn-del" style={{ width: "100%", justifyContent: "center" }} onClick={() => { setDocMember(null); setDocPrev2(null); }}>
+                {Icons.x} Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Big picture preview of one document */}
+      {docPreview2 && (
+        <div className="modal-overlay" style={{ zIndex: 10000 }} onClick={() => setDocPrev2(null)}>
+          <div className="modal-box" style={{ maxWidth: 640, width: "95vw", padding: "1rem" }} onClick={e => e.stopPropagation()}>
+            <div className="modal-title" style={{ marginBottom: ".75rem" }}>{docPreview2.type}</div>
+            <img src={docPreview2.fileUrl} alt={docPreview2.type} style={{ width: "100%", maxHeight: "70vh", objectFit: "contain", borderRadius: 8 }} />
+            <button className="btn-del" style={{ width: "100%", justifyContent: "center", marginTop: ".75rem" }} onClick={() => setDocPrev2(null)}>
+              {Icons.x} Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit work modal (admin only) */}
+      {editJob && (
+        <div className="modal-overlay" style={{ zIndex: 9999 }}>
+          <div className="modal-box" style={{ maxWidth: 460, width: "95vw", maxHeight: "90vh", overflowY: "auto" }}>
+            <div className="modal-top">
+              <div className="modal-title">✏️ Edit Work</div>
+            </div>
+            <div style={{ padding: "1.25rem" }}>
+              <div style={{ fontSize: ".85rem", color: "var(--g600)", marginBottom: "1rem" }}>
+                {editJob.givenBy?.name || "—"} → {editJob.assignedTo?.name || "—"}
+              </div>
+              <div className="form-row-a">
+                <label className="form-lbl-a">Title</label>
+                <input className="form-inp-a" maxLength={120} value={jobForm.title}
+                  onChange={e => setJobForm(f => ({ ...f, title: e.target.value }))} />
+              </div>
+              <div className="form-row-a">
+                <label className="form-lbl-a">Details</label>
+                <textarea className="form-inp-a" rows={3} maxLength={1000} value={jobForm.description}
+                  onChange={e => setJobForm(f => ({ ...f, description: e.target.value }))} />
+              </div>
+              <div className="form-row-a">
+                <label className="form-lbl-a">Amount (₹)</label>
+                <input className="form-inp-a" type="number" min="0" inputMode="numeric" value={jobForm.amount}
+                  onChange={e => setJobForm(f => ({ ...f, amount: e.target.value }))} />
+              </div>
+              <div className="form-row-a">
+                <label className="form-lbl-a">Work status</label>
+                <select className="form-inp-a" value={jobForm.status}
+                  onChange={e => setJobForm(f => ({ ...f, status: e.target.value }))}>
+                  <option value="assigned">Assigned</option>
+                  <option value="accepted">Accepted</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+              <div className="form-row-a">
+                <label className="form-lbl-a">Payment</label>
+                <select className="form-inp-a" value={jobForm.paymentStatus}
+                  onChange={e => setJobForm(f => ({ ...f, paymentStatus: e.target.value }))}>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="paid">Paid</option>
+                </select>
+              </div>
+              {jobErr && (
+                <div style={{ fontSize: ".82rem", color: "#dc2626", marginBottom: ".75rem" }}>
+                  {Icons.alertCircle} {jobErr}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: ".75rem" }}>
+                <button className="btn-submit-a" style={{ flex: 1 }} onClick={handleSaveJob} disabled={jobBusy}>
+                  {jobBusy ? "Saving…" : <>{Icons.check} Save</>}
+                </button>
+                <button className="btn-del" style={{ flex: 1, justifyContent: "center" }}
+                  onClick={() => { setEditJob(null); setJobErr(""); }} disabled={jobBusy}>
+                  {Icons.x} Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Set member password modal */}
       {pwMember && (
         <div className="modal-overlay" style={{ zIndex: 9999 }}>
@@ -795,6 +1009,8 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                   {[
                     [Icons.userPlus, "Applications",    "applications"],
                     ["📢",           "Send Announcement", "announcements"],
+                    ["📋",           "Work Board",        "workboard"    ],
+                    ["🏆",           "Leaderboard",       "leaderboard"  ],
                     ["⚙️",           "Settings",          "settings"     ],
                     [Icons.userPlus, "Add New Member",  "add-member"  ],
                     [Icons.upload,   "Upload Document", "upload-doc"  ],
@@ -985,6 +1201,7 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                   ["Phone Number",  "phone", "tel",   "e.g. +91 98765 43210"           ],
                   ["Email Address", "email", "email", "e.g. raj@email.com (optional)"  ],
                   ["Login Password", "password", "password", "min 8 characters (member logs in with this)"],
+                  ["Office Address", "officeAddress", "text", "office / system address (optional)"],
                 ].map(([lb, key, tp, ph]) => (
                   <div className="form-row-a" key={lb}>
                     <label className="form-lbl-a">{lb}</label>
@@ -1164,12 +1381,124 @@ export default function AdminDashboard({ activeTab, onTabChange, onLogout }) {
                     <button
                       className="btn-submit-a"
                       style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }}
+                      onClick={() => setDocMember(m)}
+                    >
+                      📄 Documents ({(m.docs || []).length})
+                    </button>
+                    <button
+                      className="btn-submit-a"
+                      style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }}
                       onClick={() => { setPwMember(m); setPwValue(""); setPwErr(""); }}
                     >
                       🔑 Password
                     </button>
                     <button className="btn-del" onClick={() => handleDeleteMember(m)}>{Icons.trash} Remove</button>
                   </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── WORK BOARD (admin can see and edit all work) ── */}
+        {activeTab === "workboard" && (() => {
+          const shown = jobs.filter(j =>
+            (jobFilter === "all" || j.status === jobFilter) &&
+            (payFilter === "all" || j.paymentStatus === payFilter));
+          const total = shown.reduce((n, j) => n + (j.status === "cancelled" ? 0 : Number(j.amount || 0)), 0);
+          const chip = (active) => ({
+            padding: ".3rem .75rem", borderRadius: 100, fontSize: ".76rem", fontWeight: 700, cursor: "pointer",
+            border: "1px solid " + (active ? "var(--orange)" : "var(--g200)"),
+            background: active ? "var(--orange)" : "#fff", color: active ? "#fff" : "var(--g700)",
+          });
+          const badge = (t, color) => (
+            <span style={{ fontSize: ".68rem", fontWeight: 800, padding: "2px 9px", borderRadius: 100, background: color + "22", color, textTransform: "capitalize" }}>{t}</span>
+          );
+          const sColor = { assigned: "#d97706", accepted: "#2563eb", completed: "#16a34a", cancelled: "#dc2626" };
+          return (
+            <div className="a-card" style={{ maxWidth: 760 }}>
+              <div className="a-card-hdr">
+                <span className="a-card-title">📋 Work Board</span>
+                <span className="tag tag-or" style={{ fontSize: ".72rem", borderRadius: 100, padding: "3px 10px" }}>
+                  {shown.length} work · ₹{total.toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="a-card-body" style={{ padding: 0 }}>
+                <div style={{ padding: ".9rem 1.25rem 0" }}>
+                  <Toast msg={jobMsg} type="ok" />
+                  <Toast msg={jobErr} type="err" />
+                  <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginBottom: ".5rem" }}>
+                    {["all", "assigned", "accepted", "completed", "cancelled"].map(f => (
+                      <button key={f} style={chip(jobFilter === f)} onClick={() => setJobFilter(f)}>
+                        {f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginBottom: ".75rem" }}>
+                    {["all", "unpaid", "paid"].map(f => (
+                      <button key={f} style={chip(payFilter === f)} onClick={() => setPayFilter(f)}>
+                        {f === "all" ? "Any payment" : f.charAt(0).toUpperCase() + f.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {jobsLoading && <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)" }}>Loading…</div>}
+                {!jobsLoading && shown.length === 0 && (
+                  <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)", fontSize: ".88rem" }}>No work found.</div>
+                )}
+                {shown.map(j => (
+                  <div className="del-row" key={j._id} style={{ alignItems: "flex-start", flexWrap: "wrap", gap: ".6rem" }}>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                      <div className="del-name">{j.title}</div>
+                      <div className="del-sub">
+                        {j.givenBy?.name || "Removed member"} → {j.assignedTo?.name || "Removed member"}
+                      </div>
+                      {j.description && (
+                        <div className="del-sub" style={{ marginTop: 2 }}>{j.description}</div>
+                      )}
+                      <div style={{ display: "flex", gap: ".35rem", flexWrap: "wrap", marginTop: ".4rem", alignItems: "center" }}>
+                        <strong style={{ fontSize: ".88rem" }}>₹{Number(j.amount || 0).toLocaleString("en-IN")}</strong>
+                        {badge(j.status, sColor[j.status] || "#64748b")}
+                        {badge(j.paymentStatus, j.paymentStatus === "paid" ? "#16a34a" : "#dc2626")}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
+                      <button className="btn-submit-a" style={{ padding: ".35rem .7rem", fontSize: ".78rem", marginBottom: 0 }} onClick={() => openEditJob(j)}>
+                        ✏️ Edit
+                      </button>
+                      <button className="btn-del" onClick={() => handleDeleteJob(j)}>{Icons.trash} Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ── LEADERBOARD ── */}
+        {activeTab === "leaderboard" && (
+          <div className="a-card" style={{ maxWidth: 560 }}>
+            <div className="a-card-hdr">
+              <span className="a-card-title">🏆 Leaderboard</span>
+              <span style={{ fontSize: ".74rem", color: "var(--g500)" }}>Who gave the most work</span>
+            </div>
+            <div className="a-card-body" style={{ padding: 0 }}>
+              {boardLoading && <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)" }}>Loading…</div>}
+              {!boardLoading && board.length === 0 && (
+                <div style={{ padding: "2rem", textAlign: "center", color: "var(--g400)", fontSize: ".88rem" }}>No work given yet.</div>
+              )}
+              {board.map((r, i) => (
+                <div className="del-row" key={r.memberId}>
+                  <div className="del-info">
+                    <div className="del-doc-icon" style={{ borderRadius: "50%", fontWeight: 800 }}>
+                      {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1}
+                    </div>
+                    <div>
+                      <div className="del-name">{r.name}</div>
+                      <div className="del-sub">₹{Number(r.totalAmount || 0).toLocaleString("en-IN")} given in total</div>
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: ".95rem", flexShrink: 0 }}>{r.jobsGiven} work</strong>
                 </div>
               ))}
             </div>

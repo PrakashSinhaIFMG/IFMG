@@ -179,6 +179,8 @@ export default function MemberProfilePage({ member, onLogout, onOpenAlerts }) {
   const [loading, setLoading] = useState(true);
   const [err, setErr]         = useState("");
   const [toast, setToast]     = useState(null);
+  const [addr, setAddr]         = useState("");
+  const [addrBusy, setAddrBusy] = useState(false);
 
   const showToast = useCallback((text, bad = false) => {
     setToast({ text, bad });
@@ -189,6 +191,7 @@ export default function MemberProfilePage({ member, onLogout, onOpenAlerts }) {
     try {
       const data = await memberDocsAPI.list();
       setInfo(data.member);
+      setAddr((data.member && data.member.officeAddress) || "");
       setDocs(data.docs);
       setErr("");
     } catch (e) {
@@ -199,6 +202,18 @@ export default function MemberProfilePage({ member, onLogout, onOpenAlerts }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  async function saveAddress() {
+    setAddrBusy(true);
+    try {
+      await memberAuthAPI.updateAddress(addr);
+      showToast("Address saved ✓");
+    } catch (e) {
+      showToast(e.message || "Could not save address.", true);
+    } finally {
+      setAddrBusy(false);
+    }
+  }
 
   const byType = {};
   docs.forEach((d) => { byType[d.type] = d; });
@@ -220,6 +235,27 @@ export default function MemberProfilePage({ member, onLogout, onOpenAlerts }) {
             <div className="mb-hello">My Profile</div>
             <h2 className="mb-title" style={{ margin: 0 }}>{name}</h2>
             <div className="mb-sub" style={{ margin: "2px 0 0" }}>📞 {phone}</div>
+          </div>
+        </div>
+
+        <div className="mb-prog">
+          <div className="mb-prog-top">
+            <span>🏢 My office address</span>
+          </div>
+          <textarea
+            className="mb-input"
+            rows={3}
+            maxLength={300}
+            placeholder="Your office / system address (everyone can see this on your profile)"
+            value={addr}
+            onChange={(e) => setAddr(e.target.value)}
+            style={{ width: "100%", resize: "vertical", marginTop: 8, boxSizing: "border-box" }}
+          />
+          <button className="mb-btn" style={{ marginTop: 8 }} onClick={saveAddress} disabled={addrBusy}>
+            {addrBusy ? "Saving…" : "💾 Save address"}
+          </button>
+          <div className="mb-prog-note">
+            👀 This address is public. Other members can see it on your profile page.
           </div>
         </div>
 

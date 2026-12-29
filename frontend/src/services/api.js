@@ -90,6 +90,13 @@ export const memberAuthAPI = {
 
   me: () => memberRequest("/auth/member-me"),
 
+  // Save MY office address
+  updateAddress: (officeAddress) =>
+    memberRequest("/auth/member-address", {
+      method: "PATCH",
+      body: JSON.stringify({ officeAddress }),
+    }),
+
   // Change my own password. The server sends back a fresh token — save it.
   changePassword: async (currentPassword, newPassword) => {
     const data = await memberRequest("/auth/member-change-password", {
@@ -215,6 +222,17 @@ export const jobsAPI = {
 
   markPaid: (id) =>
     memberRequest(`/jobs/${id}/payment`, { method: "PATCH" }),
+
+  // Admin only (uses the admin login)
+  adminAll: () => request("/jobs/admin/all"),
+
+  adminUpdate: (id, changes) =>
+    request(`/jobs/admin/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    }),
+
+  adminDelete: (id) => request(`/jobs/admin/${id}`, { method: "DELETE" }),
 };
 
 // ─── Notifications (member only) ───────────────────────────────────────────────

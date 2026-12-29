@@ -52,6 +52,9 @@ export default function ProfilePage({ member, city, onBack, onBackCity }) {
     { icon: Icons.mapPin, lbl: "City",         val: cityName      },
     { icon: Icons.phone,  lbl: "Phone",         val: member.phone  },
     { icon: Icons.check,  lbl: "Member Since",  val: member.joined },
+    ...(member.officeAddress
+      ? [{ icon: Icons.building || Icons.mapPin, lbl: "Office Address", val: member.officeAddress }]
+      : []),
   ];
 
   // Build a quick lookup: docType → existing doc

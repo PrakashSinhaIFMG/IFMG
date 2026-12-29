@@ -277,6 +277,23 @@ router.post(
   }
 );
 
+// ─── PATCH /api/auth/member-address ───────────────────────────────────────────
+// A logged-in member sets THEIR OWN office address. (id comes from the login)
+router.patch("/member-address", protectMember, async (req, res) => {
+  try {
+    const address = req.body && req.body.officeAddress;
+    if (typeof address !== "string" || address.trim().length > 300) {
+      return res.status(400).json({ success: false, message: "Address must be text up to 300 characters." });
+    }
+    req.member.officeAddress = address.trim();
+    await req.member.save({ validateBeforeSave: false });
+    res.json({ success: true, officeAddress: req.member.officeAddress });
+  } catch (err) {
+    console.error("Address error:", err.message);
+    res.status(500).json({ success: false, message: "Could not save address." });
+  }
+});
+
 // ─── GET /api/auth/member-me ──────────────────────────────────────────────────
 router.get("/member-me", protectMember, (req, res) => {
   res.json({
