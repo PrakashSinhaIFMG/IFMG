@@ -144,7 +144,8 @@ export default function ProfilePage({ member, city, onBack, onBackCity }) {
             {/* ── Right column ── */}
             <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", flex: 1, minWidth: 0 }}>
 
-              {/* ── Documents viewer panel ── */}
+              {/* ── Documents viewer panel (admin only) ── */}
+              {!member.docsHidden && (
               <div className="docs-panel anim" style={{ animationDelay: ".14s" }}>
                 <div className="docs-panel-hdr">
                   <span className="docs-panel-title">{Icons.fileText} Documents</span>
@@ -211,6 +212,7 @@ export default function ProfilePage({ member, city, onBack, onBackCity }) {
                   </div>
                 ))}
               </div>
+              )}
 
             </div>
           </div>

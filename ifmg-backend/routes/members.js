@@ -1,6 +1,8 @@
 const express  = require("express");
 const Member   = require("../models/Member");
 const City     = require("../models/City");
+const jwt      = require("jsonwebtoken");
+const Admin    = require("../models/Admin");
 const { protect }  = require("../middleware/auth");
 const { cloudinary } = require("../config/cloudinary");
 const multer   = require("multer");
@@ -29,6 +31,21 @@ const uploadProfile = multer({
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
 });
 
+// ── Is the caller the admin? (never fails - just true or false) ──────────────
+// Documents (Aadhar, PAN ...) and email are shown ONLY when this is true.
+async function isAdminRequest(req) {
+  try {
+    const h = req.headers.authorization;
+    if (!h || !h.startsWith("Bearer ")) return false;
+    const decoded = jwt.verify(h.split(" ")[1], process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    if (!decoded || decoded.role === "member") return false;
+    const admin = await Admin.findById(decoded.id).select("_id");
+    return !!admin;
+  } catch (e) {
+    return false;
+  }
+}
+
 // ─── GET /api/members ─────────────────────────────────────────────────────────
 router.get("/", async (req, res) => {
   try {
@@ -43,6 +60,7 @@ router.get("/", async (req, res) => {
       filter.city = city._id;
     }
 
+    const admin = await isAdminRequest(req);
     const skip = (Number(page) - 1) * Number(limit);
     const [members, total] = await Promise.all([
       Member.find(filter)
@@ -53,27 +71,35 @@ router.get("/", async (req, res) => {
       Member.countDocuments(filter),
     ]);
 
-    const formatted = members.map(m => ({
-      id:            m._id,
-      name:          m.name,
-      initials:      m.initials,
-      phone:         m.phone,
-      email:         m.email,
-      joined:        m.joined,
-      city:          m.city,
-      profilePicUrl: m.profilePicUrl || null,
-      docs: m.docs.map(d => ({
-        id:      d._id,
-        type:    d.type,
-        icon:    d.icon,
-        status:  d.status,
-        date:    d.uploadedAt
-          ? new Date(d.uploadedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
-          : "",
-        fileUrl:  d.fileUrl,
-        mimeType: d.mimeType,
-      })),
-    }));
+    const formatted = members.map(m => {
+      const base = {
+        id:            m._id,
+        name:          m.name,
+        initials:      m.initials,
+        phone:         m.phone,
+        joined:        m.joined,
+        city:          m.city,
+        profilePicUrl: m.profilePicUrl || null,
+      };
+      // Everyone else: NO documents and NO email
+      if (!admin) return { ...base, docs: [], docsHidden: true };
+
+      return {
+        ...base,
+        email: m.email,
+        docs: m.docs.map(d => ({
+          id:      d._id,
+          type:    d.type,
+          icon:    d.icon,
+          status:  d.status,
+          date:    d.uploadedAt
+            ? new Date(d.uploadedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+            : "",
+          fileUrl:  d.fileUrl,
+          mimeType: d.mimeType,
+        })),
+      };
+    });
 
     res.json({ success: true, count: formatted.length, total, page: Number(page), members: formatted });
   } catch (err) {
@@ -89,7 +115,25 @@ router.get("/:id", async (req, res) => {
     if (!member || !member.isActive) {
       return res.status(404).json({ success: false, message: "Member not found." });
     }
-    res.json({ success: true, member });
+    if (await isAdminRequest(req)) {
+      return res.json({ success: true, member });
+    }
+    // Everyone else gets only the basic public details
+    res.json({
+      success: true,
+      member: {
+        _id:           member._id,
+        id:            member._id,
+        name:          member.name,
+        initials:      member.initials,
+        phone:         member.phone,
+        joined:        member.joined,
+        city:          member.city,
+        profilePicUrl: member.profilePicUrl || null,
+        docs:          [],
+        docsHidden:    true,
+      },
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: "Failed to fetch member." });
   }
